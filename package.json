@@ -12,13 +12,14 @@
     "typecheck": "tsc -b --noEmit",
     "credits": "node ../scripts/gen-credits.mjs . --repo https://github.com/universal-simulation-ltd/Universal_Recorder",
     "test": "node scripts/run-unit-tests.mjs",
+    "test:address": "node scripts/address.test.mjs",
     "test:theme": "node scripts/theme.test.mjs",
     "test:countdown-prefs": "node --experimental-strip-types scripts/countdownPrefs.test.mjs"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
     "@unisim/media": "^0.4.0",
-    "@unisim/sdk": "^0.319.0",
+    "@unisim/sdk": "^0.322.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
