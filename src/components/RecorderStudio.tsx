@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useKeepAwake, useLeaveWarning } from '@unisim/sdk'
 import RecordingPlayer from './RecordingPlayer'
 import { AudioRecorder, listCameras, listMicrophones } from '../lib/recorder'
 import { FORMAT_META, toFormat } from '../lib/encode'
@@ -317,17 +318,12 @@ export default function RecorderStudio({ onBusyChange }: {
   useEffect(() => { void refreshMics(); void refreshCameras(); void refreshRecents() }, [refreshMics, refreshCameras, refreshRecents])
 
   // A take lives only in memory until Stop, so closing or reloading the tab
-  // mid-recording loses all of it. Ask first while anything is being captured.
+  // mid-recording loses all of it. Ask first while anything is being captured,
+  // and keep the screen on: a device going to sleep can end the take. That
+  // covers the countdown and a pause too, when the sources are still open.
   const capturing = status === 'recording' || status === 'paused' || starting
-  useEffect(() => {
-    if (!capturing) return
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ''
-    }
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
-  }, [capturing])
+  useLeaveWarning(capturing)
+  useKeepAwake(capturing)
 
   // Revoke the playback URL when it changes / unmounts.
   useEffect(() => () => { if (currentUrl) URL.revokeObjectURL(currentUrl) }, [currentUrl])
