@@ -543,7 +543,7 @@ export default function RecorderStudio({ onBusyChange }: {
     const rec = new AudioRecorder()
     recorderRef.current = rec
     try {
-      await rec.start({
+      const started = await rec.start({
         sources,
         deviceId: micId || undefined,
         webcamDeviceId: camId || undefined,
@@ -556,6 +556,12 @@ export default function RecorderStudio({ onBusyChange }: {
         onWarning: setWarning,
         onEnded: () => { if (recorderRef.current) void handleStop() },
       })
+      if (!started) {
+        // The share was ended during the countdown: back to ready, nothing saved.
+        recorderRef.current = null
+        setWarning(null)
+        return
+      }
       setStatus('recording')
       setElapsed(0)
       startTick()

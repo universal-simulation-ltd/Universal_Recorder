@@ -10,7 +10,8 @@
 // (unticked by default, stored as v3 `{muted}`), and the seconds picker gained
 // "No countdown" (`seconds: 0`). A fresh user must get the beeping 3s count;
 // anyone who turned the old option OFF used to start instantly, so they migrate
-// to Off (not a muted 3s count); Reset clears both keys.
+// to Off (not a muted 3s count); Reset clears both keys. The second half covers the
+// countdown itself: ending the share while it runs cancels the start.
 import assert from 'node:assert/strict'
 import {
   COUNTDOWN_CHOICES,
@@ -102,6 +103,139 @@ test('reset clears both keys → defaults', () => {
   clearCountdownPrefs(s)
   assert.equal(s.m.size, 0)
   assert.deepEqual(loadCountdownPrefs(s), DEFAULT_COUNTDOWN_PREFS)
+})
+
+// ── The countdown itself ────────────────────────────────────────────────────
+// Ending the share ("Stop sharing") during the count must cancel the start: the
+// recorder never runs, nothing is reported as finished, every source is let go.
+// recorder.ts has type-only imports, so it loads here over stubbed browser APIs.
+
+class Track extends EventTarget {
+  constructor(kind) { super(); this.kind = kind; this.readyState = 'live' }
+  getSettings() { return {} }
+  stop() { this.readyState = 'ended' } // like the real one: no event for our own stop()
+  end() { this.readyState = 'ended'; this.dispatchEvent(new Event('ended')) }
+}
+class Stream {
+  constructor(tracks = []) { this.tracks = tracks }
+  getTracks() { return this.tracks }
+  getVideoTracks() { return this.tracks.filter(t => t.kind === 'video') }
+  getAudioTracks() { return this.tracks.filter(t => t.kind === 'audio') }
+}
+const node = () => ({
+  connect() {}, start() {}, stop() {}, frequency: {}, fftSize: 0,
+  gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+  getByteTimeDomainData() {}, stream: new Stream([new Track('audio')]),
+})
+let contexts = []
+let onResume = () => {} // runs once the sources are in, just before the count
+class Ctx {
+  constructor() { this.state = 'running'; this.currentTime = 0; this.destination = {}; contexts.push(this) }
+  createMediaStreamDestination() { return node() }
+  createAnalyser() { return node() }
+  createMediaStreamSource() { return node() }
+  createOscillator() { return node() }
+  createGain() { return node() }
+  async resume() { onResume() }
+  async close() { this.state = 'closed' }
+}
+let recorderStarts = 0
+class Recorder {
+  static isTypeSupported() { return true }
+  state = 'inactive'
+  start() { recorderStarts++; this.state = 'recording' }
+  stop() { this.state = 'inactive'; this.ondataavailable({ data: new Blob(['x']) }); this.onstop() }
+}
+const FAST = 50 // countdown timers run this many times faster
+let shared
+const stubs = {
+  window: {
+    AudioContext: Ctx,
+    setInterval: (f, ms) => setInterval(f, ms / FAST),
+    clearInterval,
+    setTimeout: (f, ms) => setTimeout(f, ms / FAST),
+    clearTimeout,
+  },
+  navigator: {
+    mediaDevices: {
+      getUserMedia: async () => { const t = new Track('audio'); shared.push(t); return new Stream([t]) },
+      getDisplayMedia: async ({ audio }) => {
+        const tracks = [new Track('video'), ...(audio ? [new Track('audio')] : [])]
+        shared.push(...tracks)
+        return new Stream(tracks)
+      },
+    },
+  },
+  MediaStream: Stream,
+  MediaRecorder: Recorder,
+  requestAnimationFrame: () => 0,
+  cancelAnimationFrame: () => {},
+}
+for (const [k, value] of Object.entries(stubs)) {
+  Object.defineProperty(globalThis, k, { value, configurable: true, writable: true })
+}
+const { AudioRecorder } = await import('../src/lib/recorder.ts')
+const wait = ms => new Promise(r => setTimeout(r, ms))
+
+/** Start a take; `onTick` gets the seconds left and the tracks captured so far. */
+async function take(sources, onTick = () => {}) {
+  shared = []
+  contexts = []
+  recorderStarts = 0
+  const seen = { ticks: [], ended: 0 }
+  const rec = new AudioRecorder()
+  seen.started = await rec.start({
+    sources,
+    countdownSeconds: 3,
+    onCountdownTick: left => { seen.ticks.push(left); onTick(left, shared) },
+    onEnded: () => { seen.ended++ },
+  })
+  return { rec, seen }
+}
+
+async function testAsync(name, fn) { await fn(); n++; console.log(`ok - ${name}`) }
+
+for (const [sources, kind] of [[['mic', 'screen'], 'video'], [['system'], 'audio'], [['mic', 'system'], 'audio']]) {
+  for (const at of [2, 0]) { // mid-count, and in the short beat after the last beep
+    await testAsync(`share ended at ${at} (${sources.join(' + ')}) → cancelled, all released`, async () => {
+      const { seen } = await take(sources, (left, tracks) => {
+        if (left === at) setTimeout(() => tracks.findLast(t => t.kind === kind).end(), 1)
+      })
+      assert.equal(seen.started, false)
+      const ticks = seen.ticks.length
+      await wait(4000 / FAST)
+      assert.equal(seen.ticks.length, ticks, 'the count carried on')
+      assert.equal(seen.ticks.at(-1), at)
+      assert.equal(recorderStarts, 0)
+      assert.equal(seen.ended, 0)
+      assert.ok(shared.every(t => t.readyState === 'ended'), 'a source is still live')
+      assert.ok(contexts.every(c => c.state === 'closed'), 'audio is still open')
+    })
+  }
+}
+
+await testAsync('share ended before the count begins → cancelled without counting', async () => {
+  onResume = () => shared.find(t => t.kind === 'video').end()
+  const { seen } = await take(['mic', 'screen'])
+  onResume = () => {}
+  assert.deepEqual([seen.started, seen.ticks, seen.ended, recorderStarts], [false, [], 0, 0])
+  assert.ok(shared.every(t => t.readyState === 'ended'))
+})
+
+await testAsync('share left alone → counts 3, 2, 1, 0 and records', async () => {
+  const { rec, seen } = await take(['mic', 'screen'])
+  assert.equal(seen.started, true)
+  assert.deepEqual(seen.ticks, [3, 2, 1, 0])
+  assert.equal(recorderStarts, 1)
+  assert.equal((await rec.stop()).blob.size, 1)
+})
+
+await testAsync('share ended while recording → onEnded once, and the take is kept', async () => {
+  const { rec, seen } = await take(['mic', 'screen'])
+  shared.find(t => t.kind === 'video').end()
+  assert.equal(seen.ended, 1)
+  assert.equal((await rec.stop()).blob.size, 1)
+  assert.ok(shared.every(t => t.readyState === 'ended'))
 })
 
 console.log(`\n${n} passed`)

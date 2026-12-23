@@ -249,7 +249,8 @@ export interface StartOptions {
   /** Chrome hint that pre-selects the screen-picker pane: monitor | window | browser. */
   displaySurface?: 'monitor' | 'window' | 'browser'
   onLevel?: (level: number) => void
-  /** Fired if a shared stream ends on its own (the browser's "Stop sharing"). */
+  /** Fired if a shared stream ends on its own (the browser's "Stop sharing")
+   *  while recording. Ending it any earlier cancels the start instead. */
   onEnded?: () => void
   /** Non-fatal notice, e.g. system audio wasn't shared but we started anyway. */
   onWarning?: (message: string) => void
@@ -298,7 +299,13 @@ export class AudioRecorder {
   /** Move/resize the webcam overlay live while recording. No-op without a webcam. */
   setWebcamOverlay(overlay: WebcamOverlay): void { this.compositor?.setOverlay(overlay) }
 
-  async start(opts: StartOptions): Promise<void> {
+  /**
+   * Acquire the sources, run the countdown, start recording. Resolves true once
+   * recording, or false if a source ended before then (the browser's "Stop
+   * sharing" during the countdown): nothing was recorded and everything has been
+   * released.
+   */
+  async start(opts: StartOptions): Promise<boolean> {
     const wantMic = opts.sources.includes('mic')
     const wantSystem = opts.sources.includes('system')
     const wantScreen = opts.sources.includes('screen')
@@ -334,6 +341,7 @@ export class AudioRecorder {
     // screen+webcam → composited canvas; webcam only → the camera full-frame.
     let screenTrack: MediaStreamTrack | undefined
     let webcamTrack: MediaStreamTrack | undefined
+    let systemTracks: MediaStreamTrack[] = []
 
     try {
       // Microphone
@@ -367,6 +375,7 @@ export class AudioRecorder {
 
         if (wantSystem && auds.length > 0) {
           addAudio(new MediaStream(auds))
+          systemTracks = auds
         } else if (wantSystem) {
           // No system-audio track came back (the picker's "Share audio" wasn't
           // ticked, or this source can't share audio).
@@ -433,9 +442,6 @@ export class AudioRecorder {
     // Video-only, muted self-view for the UI while recording (shares the track).
     this.preview = videoTrack ? new MediaStream([videoTrack]) : undefined
 
-    // If the user stops sharing via the browser bar, end the recording cleanly.
-    endWatch.forEach(t => t.addEventListener('ended', this.handleTrackEnded))
-
     this.recorder = new MediaRecorder(recordStream, this.mime ? { mimeType: this.mime } : undefined)
     this.chunks = []
     this.recorder.ondataavailable = e => { if (e.data.size > 0) this.chunks.push(e.data) }
@@ -444,14 +450,29 @@ export class AudioRecorder {
     // confirmed, so beep the user in before the recorder actually starts. The
     // beeps play to the speakers only (not the recording graph), so they never
     // end up in the file.
-    if (opts.countdownSeconds && opts.countdownSeconds > 0) {
-      await this.playCountdown(opts.countdownSeconds, opts.onCountdownTick, opts.countdownMuted)
+    // System audio is watched here too: shared without the screen, it is the only
+    // track that says the share has ended.
+    const startWatch = screenTrack ? endWatch : [...endWatch, ...systemTracks]
+    const sourceEnded = () => startWatch.some(t => t.readyState === 'ended')
+    if (opts.countdownSeconds && opts.countdownSeconds > 0 && !sourceEnded()) {
+      await this.playCountdown(opts.countdownSeconds, startWatch, opts.onCountdownTick, opts.countdownMuted)
     }
+
+    // A source that ended before recording began leaves nothing to record.
+    if (sourceEnded()) {
+      this.cleanup()
+      return false
+    }
+
+    // If the user stops sharing via the browser bar, end the recording cleanly.
+    // Not attached any earlier: until the recorder runs there is nothing to save.
+    endWatch.forEach(t => t.addEventListener('ended', this.handleTrackEnded))
 
     this.recorder.start(250)
     this.startedAt = performance.now()
     this.pausedTotal = 0
     this.meter()
+    return true
   }
 
   /**
@@ -460,9 +481,15 @@ export class AudioRecorder {
    * tone so the caller can start the recorder. Uses the existing (already
    * resumed) AudioContext and routes to `ctx.destination` — the speakers — so
    * nothing is recorded. Silent (but still timed) if audio output is unavailable
-   * or the user ticked "Mute the countdown beep".
+   * or the user ticked "Mute the countdown beep". Resolves early, with no further
+   * ticks, if any of `watch` ends; the caller's cleanup() silences the beeps.
    */
-  private playCountdown(seconds: number, onTick?: (n: number) => void, muted = false): Promise<void> {
+  private playCountdown(
+    seconds: number,
+    watch: MediaStreamTrack[],
+    onTick?: (n: number) => void,
+    muted = false,
+  ): Promise<void> {
     const ctx = muted ? undefined : this.ctx
     const beep = (freq: number, dur: number, atSec: number) => {
       if (!ctx) return
@@ -486,6 +513,13 @@ export class AudioRecorder {
 
     return new Promise<void>(resolve => {
       let left = seconds
+      let goTimer = 0
+      const finish = () => {
+        window.clearInterval(id)
+        window.clearTimeout(goTimer)
+        watch.forEach(t => t.removeEventListener('ended', finish))
+        resolve()
+      }
       onTick?.(left)
       const id = window.setInterval(() => {
         left -= 1
@@ -493,9 +527,10 @@ export class AudioRecorder {
         if (left <= 0) {
           window.clearInterval(id)
           // A short beat after the "go" tone before the recorder actually starts.
-          window.setTimeout(resolve, 280)
+          goTimer = window.setTimeout(finish, 280)
         }
       }, 1000)
+      watch.forEach(t => t.addEventListener('ended', finish))
     })
   }
 

@@ -33,7 +33,9 @@ holds is read and followed, and Tune this app offers a discreet Sign in.
   app they're demoing. The beeps go to the speakers only and are never
   recorded. The option is **Mute the countdown beep** (unticked by default, so
   the beep plays); ticking it silences the beeps only — the count and its
-  timing are unchanged; it is hidden when the countdown is Off. Persisted in
+  timing are unchanged; it is hidden when the countdown is Off. Ending the share
+  during the count ("Stop sharing") cancels the start: every source is released
+  and nothing is saved. Persisted in
   `localStorage['universal-recorder:countdown:v3']` (`{muted, seconds}`),
   written only on a real change; a v2 `{enabled, seconds}` value from the old
   "Beep countdown before recording" option is migrated once (`enabled:false`
