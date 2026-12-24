@@ -252,6 +252,8 @@ export interface StartOptions {
   /** Fired if a shared stream ends on its own (the browser's "Stop sharing")
    *  while recording. Ending it any earlier cancels the start instead. */
   onEnded?: () => void
+  /** Every piece of the recording as it is made, for the copy kept in case of a crash. */
+  onChunk?: (chunk: Blob, now: { mimeType: string; hasVideo: boolean; durationSec: number }) => void
   /** Non-fatal notice, e.g. system audio wasn't shared but we started anyway. */
   onWarning?: (message: string) => void
   /**
@@ -442,9 +444,19 @@ export class AudioRecorder {
     // Video-only, muted self-view for the UI while recording (shares the track).
     this.preview = videoTrack ? new MediaStream([videoTrack]) : undefined
 
-    this.recorder = new MediaRecorder(recordStream, this.mime ? { mimeType: this.mime } : undefined)
+    // Chrome hands over MP4 only at key frames, which can be many seconds apart.
+    // One every two seconds keeps the crash copy (lib/takeBackup.ts) close behind.
+    const options: MediaRecorderOptions & { videoKeyFrameIntervalDuration?: number } = {
+      ...(this.mime ? { mimeType: this.mime } : {}),
+      ...(this.hasVideo ? { videoKeyFrameIntervalDuration: 2000 } : {}),
+    }
+    this.recorder = new MediaRecorder(recordStream, options)
     this.chunks = []
-    this.recorder.ondataavailable = e => { if (e.data.size > 0) this.chunks.push(e.data) }
+    this.recorder.ondataavailable = e => {
+      if (!e.data.size) return
+      this.chunks.push(e.data)
+      opts.onChunk?.(e.data, { mimeType: this.mime || (this.hasVideo ? 'video/webm' : 'audio/webm'), hasVideo: this.hasVideo, durationSec: this.elapsedSec() })
+    }
 
     // Optional audible countdown: everything is captured and the screen picker is
     // confirmed, so beep the user in before the recorder actually starts. The

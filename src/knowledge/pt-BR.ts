@@ -106,7 +106,7 @@ Quando você grava a tela e a webcam juntas, a imagem da câmera fica sobre a te
 
 O gravador embutido do navegador capta as fontes e as codifica enquanto grava. Você pode pausar e retomar, acompanhar um medidor de nível ao vivo para conferir se o microfone está captando você, e ver uma prévia de qualquer vídeo.
 
-Deixe a aba aberta até apertar parar. A gravação vai sendo montada dentro da aba enquanto acontece, então fechar ou recarregar a página antes de parar faz com que ela se perca.
+Deixe a aba aberta até apertar parar. Fechar ou recarregar a página encerra a gravação. Se isso acontecer, ou se o navegador travar, a mesma aba oferece o que foi gravado, menos os últimos segundos, quando abrir o Recorder de novo. Uma aba nova não oferece, caso outra pessoa use este navegador.
 
 ## Quando você para
 

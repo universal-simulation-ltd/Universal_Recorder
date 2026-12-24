@@ -106,7 +106,7 @@ Si vous enregistrez l’écran et la webcam ensemble, l’image de la caméra es
 
 L’enregistreur intégré à votre navigateur capte les sources et les encode au fur et à mesure. Vous pouvez mettre en pause et reprendre, surveiller un indicateur de niveau en direct pour vérifier que le micro vous capte, et voir un aperçu de toute vidéo.
 
-Laissez l’onglet ouvert jusqu’à ce que vous appuyiez sur Arrêter. L’enregistrement se construit dans l’onglet pendant qu’il tourne : fermer ou actualiser la page avant d’arrêter le fait perdre.
+Laissez l’onglet ouvert jusqu’à ce que vous appuyiez sur Arrêter. Fermer ou actualiser la page met fin à l’enregistrement. Si cela arrive, ou si le navigateur plante, le même onglet vous propose ce qui a été enregistré, aux dernières secondes près, quand il rouvre Recorder. Un nouvel onglet ne le fait pas, au cas où quelqu’un d’autre utiliserait ce navigateur.
 
 ## Quand vous arrêtez
 

@@ -106,7 +106,7 @@ Ekranı ve web kamerasını birlikte kaydettiğinizde kamera görüntüsü ekran
 
 Tarayıcınızın yerleşik kaydedicisi kaynakları yakalar ve kayıt ilerledikçe kodlar. Duraklatıp devam edebilir, mikrofonun sizi duyup duymadığını görmek için canlı bir seviye göstergesini izleyebilir ve her videonun önizlemesini görebilirsiniz.
 
-Durdur’a basana kadar sekmeyi açık tutun. Kayıt, sürdüğü boyunca sekmenin içinde oluşturulur; bu yüzden durdurmadan önce sayfayı kapatmak ya da yenilemek kaydın kaybolmasına yol açar.
+Durdur’a basana kadar sekmeyi açık tutun. Sayfayı kapatmak ya da yenilemek kaydı sona erdirir. Bu olursa ya da tarayıcı çökerse, aynı sekme Recorder’ı yeniden açtığında son birkaç saniye dışında kaydedilenleri size sunar. Bu tarayıcıyı başka biri kullanabileceği için yeni bir sekme bunu yapmaz.
 
 ## Durdurduğunuzda
 

@@ -106,7 +106,7 @@ Si grabas la pantalla y la cámara web a la vez, la imagen de la cámara se colo
 
 La grabadora integrada en tu navegador capta las fuentes y las codifica sobre la marcha. Puedes pausar y reanudar, vigilar un medidor de nivel en directo para comprobar que el micrófono te capta y ver una vista previa de cualquier vídeo.
 
-Mantén la pestaña abierta hasta que pulses detener. La grabación se va construyendo dentro de la pestaña mientras dura, así que cerrar o recargar la página antes de detenerla hace que se pierda.
+Mantén la pestaña abierta hasta que pulses detener. Cerrar o recargar la página termina la grabación. Si eso ocurre, o si el navegador falla, la misma pestaña te ofrece lo que se grabó, salvo los últimos segundos, cuando vuelve a abrir Recorder. Una pestaña nueva no lo hace, por si otra persona usa este navegador.
 
 ## Al detener
 

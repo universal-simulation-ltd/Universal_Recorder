@@ -5,6 +5,7 @@ import { AudioRecorder, listCameras, listMicrophones } from '../lib/recorder'
 import { FORMAT_META, toFormat } from '../lib/encode'
 import { CONTAINER } from '../lib/layout'
 import { clearRecordings, deleteRecording, listRecordings, saveRecording } from '../lib/localRecordings'
+import { TakeBackup, discardUnfinished, findUnfinished, readUnfinished, type UnfinishedTake } from '../lib/takeBackup'
 import type { ExportFormat, PipPosition, PipShape, PipSize, Source, StoredRecording, WebcamOverlay } from '../lib/types'
 import OverlayDesigner from './OverlayDesigner'
 import { useThemeStore } from '../stores/themeStore'
@@ -281,6 +282,10 @@ export default function RecorderStudio({ onBusyChange }: {
   const [confirmingClearAll, setConfirmingClearAll] = useState(false)
 
   const recorderRef = useRef<AudioRecorder | null>(null)
+  const backupRef = useRef<TakeBackup | null>(null)
+  // Takes this tab was cut off in the middle of (lib/takeBackup.ts), newest first.
+  const [unfinished, setUnfinished] = useState<UnfinishedTake[]>([])
+  useEffect(() => { void findUnfinished().then(setUnfinished) }, [])
   const tickRef = useRef<number | null>(null)
   const previewRef = useRef<HTMLVideoElement | null>(null)
   const previewStreamRef = useRef<MediaStream | null>(null)
@@ -317,8 +322,8 @@ export default function RecorderStudio({ onBusyChange }: {
 
   useEffect(() => { void refreshMics(); void refreshCameras(); void refreshRecents() }, [refreshMics, refreshCameras, refreshRecents])
 
-  // A take lives only in memory until Stop, so closing or reloading the tab
-  // mid-recording loses all of it. Ask first while anything is being captured,
+  // Closing or reloading the tab ends the take, and only a copy a second or two
+  // short is offered back (lib/takeBackup.ts). Ask first while anything is being captured,
   // and keep the screen on: a device going to sleep can end the take. That
   // covers the countdown and a pause too, when the sources are still open.
   const capturing = status === 'recording' || status === 'paused' || starting
@@ -538,6 +543,7 @@ export default function RecorderStudio({ onBusyChange }: {
     setStarting(true)
     const rec = new AudioRecorder()
     recorderRef.current = rec
+    const backup = new TakeBackup({ name: name.trim() || defaultName(), sources })
     try {
       const started = await rec.start({
         sources,
@@ -548,6 +554,7 @@ export default function RecorderStudio({ onBusyChange }: {
         countdownSeconds,
         countdownMuted,
         onCountdownTick: n => setCountdownLeft(n > 0 ? n : null),
+        onChunk: backup.add,
         onLevel: setLevel,
         onWarning: setWarning,
         onEnded: () => { if (recorderRef.current) void handleStop() },
@@ -555,9 +562,11 @@ export default function RecorderStudio({ onBusyChange }: {
       if (!started) {
         // The share was ended during the countdown: back to ready, nothing saved.
         recorderRef.current = null
+        void backup.end()
         setWarning(null)
         return
       }
+      backupRef.current = backup
       setStatus('recording')
       setElapsed(0)
       startTick()
@@ -565,6 +574,7 @@ export default function RecorderStudio({ onBusyChange }: {
       void refreshCameras() // ditto for camera labels
     } catch (err) {
       recorderRef.current = null
+      void backup.end()
       const msg = (err as Error).message || 'Could not start recording.'
       setError(
         (err as Error).name === 'NotAllowedError'
@@ -584,6 +594,8 @@ export default function RecorderStudio({ onBusyChange }: {
     const rec = recorderRef.current
     if (!rec) return
     recorderRef.current = null // claim it so a concurrent onEnded/Stop can't double-run
+    const backup = backupRef.current
+    backupRef.current = null
     stopTick()
     setLevel(0)
     try {
@@ -606,7 +618,10 @@ export default function RecorderStudio({ onBusyChange }: {
       // to land in the catch below, which set the page back to idle and hid a
       // finished recording that was still in memory and downloadable.
       try {
-        await saveRecording(stored)
+        // The copy kept while recording is the same size again, so if there
+        // was no room for both, it makes way.
+        await saveRecording(stored).catch(async () => { await backup?.end(); await saveRecording(stored) })
+        void backup?.end()
         void refreshRecents()
         keepStorageIfAllowed()
       } catch {
@@ -616,6 +631,42 @@ export default function RecorderStudio({ onBusyChange }: {
       setError((err as Error).message || 'Could not finish the recording.')
       setStatus('idle')
     }
+  }
+
+  // Put back what there is of a take that was cut off. It joins the list as any
+  // finished recording does; its copy goes only once that has worked.
+  async function handleRestore(take: UnfinishedTake) {
+    setError(null)
+    setWarning(null)
+    try {
+      const blob = await readUnfinished(take)
+      setUnfinished(list => list.filter(x => x.id !== take.id))
+      if (!blob) return
+      const stored: StoredRecording = {
+        id: uid(), name: take.name, createdAt: take.startedAt, durationSec: take.durationSec,
+        mimeType: take.mimeType, sources: take.sources, hasVideo: take.hasVideo, blob,
+      }
+      setSources(take.sources)
+      setCurrent(stored)
+      setCurrentUrl(URL.createObjectURL(blob))
+      setElapsed(take.durationSec)
+      setStatus('done')
+      try {
+        await saveRecording(stored)
+        await discardUnfinished(take)
+        void refreshRecents()
+        keepStorageIfAllowed()
+      } catch {
+        setWarning('There isn’t room to keep this recording in your list. Download it now, before you start another.')
+      }
+    } catch (err) {
+      setError((err as Error).message || 'Could not restore the recording.')
+    }
+  }
+
+  function handleDiscard(take: UnfinishedTake) {
+    setUnfinished(list => list.filter(x => x.id !== take.id))
+    void discardUnfinished(take)
   }
 
   function handleNew() {
@@ -669,6 +720,7 @@ export default function RecorderStudio({ onBusyChange }: {
 
   async function handleDeleteAll() {
     await clearRecordings()
+    unfinished.forEach(handleDiscard)
     setConfirmingClearAll(false)
     setRenamingId(null) // the row being renamed no longer exists
     void refreshRecents()
@@ -707,6 +759,18 @@ export default function RecorderStudio({ onBusyChange }: {
           is uploaded.
         </p>
       </header>
+
+      {unfinished[0] && !busy && (
+        <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+          <span>
+            There’s an unfinished recording from {new Date(unfinished[0].startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} ({fmtTime(unfinished[0].durationSec)}).
+          </span>
+          <span className="flex gap-1">
+            <button type="button" className="u-btn" onClick={() => void handleRestore(unfinished[0])}>Restore</button>
+            <button type="button" className="u-btn u-btn--quiet" onClick={() => handleDiscard(unfinished[0])}>Discard</button>
+          </span>
+        </div>
+      )}
 
       {/* The first action, asked in the user's words (2026-10-05, first-run
           pass): four unticked cards and no Record button used to leave a

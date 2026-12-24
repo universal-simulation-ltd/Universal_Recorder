@@ -106,7 +106,7 @@ When you record your screen and webcam together, the camera is placed over the s
 
 Your browser's built-in recorder captures the sources and encodes them as it goes. You can pause and resume, keep an eye on a live level meter to check the microphone is picking you up, and see a preview of any video.
 
-Keep the tab open until you press stop. The recording is built up inside the tab while it runs, so closing or reloading the page before you stop loses it.
+Keep the tab open until you press stop. Closing or reloading the page ends the recording. If that happens, or the browser crashes, the same tab offers you what was recorded, up to the last couple of seconds, when it opens Recorder again. A new tab doesn’t, in case somebody else uses this browser.
 
 ## When you stop
 

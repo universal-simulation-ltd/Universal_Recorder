@@ -106,7 +106,7 @@ Se gravar o ecrã e a webcam em conjunto, a imagem da câmara é colocada sobre 
 
 O gravador incorporado no browser capta as fontes e codifica-as à medida que grava. Pode pausar e retomar, acompanhar um medidor de nível em tempo real para confirmar que o microfone o está a captar, e ver uma pré-visualização de qualquer vídeo.
 
-Mantenha o separador aberto até carregar em parar. A gravação vai sendo construída dentro do separador enquanto decorre, por isso fechar ou recarregar a página antes de parar faz com que se perca.
+Mantenha o separador aberto até carregar em parar. Fechar ou recarregar a página termina a gravação. Se isso acontecer, ou se o navegador falhar, o mesmo separador propõe-lhe o que foi gravado, exceto os últimos segundos, quando voltar a abrir o Recorder. Um separador novo não o faz, para o caso de outra pessoa usar este navegador.
 
 ## Quando para
 

@@ -25,7 +25,11 @@ and everything after that happens on your machine:
 **Finished recordings stay on your device.** The app keeps them in IndexedDB,
 which is storage inside your own browser. See
 [`src/lib/localRecordings.ts`](src/lib/localRecordings.ts). Clearing your
-browser data deletes them. Nobody else can read them, including us. Your
+browser data deletes them. Nobody else can read them, including us. While you
+record, a copy of the recording so far is kept there too, so a crash doesn't lose
+it: only the tab it was made in is offered it, and it is deleted once the
+recording is saved, or after a day at the next visit
+([`src/lib/takeBackup.ts`](src/lib/takeBackup.ts)). Your
 countdown and webcam overlay choices are kept in your browser's local storage
 in the same way.
 

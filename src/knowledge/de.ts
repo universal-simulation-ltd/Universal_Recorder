@@ -106,7 +106,7 @@ Nimmst du Bildschirm und Webcam zusammen auf, wird das Kamerabild als kleines Bi
 
 Der eingebaute Rekorder deines Browsers erfasst die Quellen und kodiert sie fortlaufend. Du kannst pausieren und fortsetzen, mit einer Live-Pegelanzeige prüfen, ob das Mikrofon dich erfasst, und eine Vorschau jedes Videos sehen.
 
-Lass den Tab geöffnet, bis du auf Stopp drückst. Die Aufnahme wird während der Laufzeit im Tab aufgebaut. Wenn du die Seite vor dem Stoppen schließt oder neu lädst, geht sie verloren.
+Lass den Tab geöffnet, bis du auf Stopp drückst. Wenn du die Seite schließt oder neu lädst, endet die Aufnahme. Passiert das oder stürzt der Browser ab, bietet dir derselbe Tab beim nächsten Öffnen von Recorder an, was bis auf die letzten paar Sekunden aufgenommen wurde. Ein neuer Tab tut das nicht, falls jemand anderes diesen Browser benutzt.
 
 ## Nach dem Stoppen
 

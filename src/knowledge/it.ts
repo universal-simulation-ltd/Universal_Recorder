@@ -106,7 +106,7 @@ Se registri insieme schermo e webcam, l’immagine della fotocamera viene sovrap
 
 Il registratore integrato nel browser cattura le sorgenti e le codifica man mano. Puoi mettere in pausa e riprendere, tenere d’occhio un indicatore di livello in tempo reale per verificare che il microfono ti senta, e vedere un’anteprima di qualsiasi video.
 
-Tieni aperta la scheda finché non premi stop. La registrazione viene costruita dentro la scheda mentre è in corso, quindi chiudere o ricaricare la pagina prima di fermarla la fa perdere.
+Tieni aperta la scheda finché non premi stop. Chiudere o ricaricare la pagina termina la registrazione. Se succede, o se il browser si blocca, la stessa scheda ti propone ciò che è stato registrato, tranne gli ultimi secondi, quando riapre Recorder. Una scheda nuova non lo fa, nel caso qualcun altro usi questo browser.
 
 ## Quando ti fermi
 
