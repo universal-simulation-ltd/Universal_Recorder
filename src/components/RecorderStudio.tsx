@@ -8,6 +8,7 @@ import { clearRecordings, deleteRecording, listRecordings, saveRecording } from 
 import { TakeBackup, discardUnfinished, findUnfinished, readUnfinished, type UnfinishedTake } from '../lib/takeBackup'
 import type { Clip, ExportFormat, PipPosition, PipShape, PipSize, Source, StoredRecording, WebcamOverlay } from '../lib/types'
 import OverlayDesigner from './OverlayDesigner'
+import { canSendToVideo, leaveForVideo } from '../lib/handoff'
 import TrimControl from './TrimControl'
 import { useThemeStore } from '../stores/themeStore'
 import { COUNTDOWN_CHOICES, DEFAULT_COUNTDOWN_PREFS, clearCountdownPrefs, loadCountdownPrefs, saveCountdownPrefs } from '../lib/countdownPrefs'
@@ -709,6 +710,16 @@ export default function RecorderStudio({ onBusyChange }: {
     download(rec.blob, `${fileStem(rec.name)}.${nativeExt(rec)}`)
   }
 
+  /** Hand an MP4 take to Universal Video and go there to edit it. */
+  async function handleSendToVideo(rec: StoredRecording) {
+    try {
+      await leaveForVideo(`${fileStem(rec.name)}.mp4`, rec.blob)
+      window.location.assign('/video/?from=recorder')
+    } catch {
+      setError('There isn’t room to pass that recording to Universal Video. Download it and open it there.')
+    }
+  }
+
   async function handleDownload(rec: StoredRecording, format: ExportFormat, clip?: Clip) {
     const key = `${rec.id}:${format}`
     setBusyFormat(key)
@@ -1289,6 +1300,7 @@ export default function RecorderStudio({ onBusyChange }: {
             <div className="text-xs uppercase tracking-wide text-slate-500 font-medium mb-1.5 dark:text-slate-400">Download as</div>
             <div className="flex flex-wrap gap-2">
               {current.hasVideo ? (
+                <>
                 <button
                   onClick={() => handleDownloadNative(current)}
                   className="u-btn"
@@ -1296,6 +1308,12 @@ export default function RecorderStudio({ onBusyChange }: {
                   <span className="u-btn__key" aria-hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14" /></svg></span>
                   {nativeExt(current).toUpperCase()} video
                 </button>
+                {nativeExt(current) === 'mp4' && canSendToVideo() && (
+                  <button onClick={() => void handleSendToVideo(current)} className="u-btn">
+                    Edit in Universal Video
+                  </button>
+                )}
+                </>
               ) : (
                 // WebM is the recording as made and can't be cut, so a
                 // trimmed take is offered as MP3 or WAV.
