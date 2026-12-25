@@ -15,7 +15,8 @@
 // thousand of them. Recorder's WAV export was not bit-exact against a decode of
 // its own recording; it is now.
 import { encodeMp3, encodeWav, nearestLameRate } from '@unisim/media'
-import type { ExportFormat } from './types'
+import { clipSamples } from './clip'
+import type { Clip, ExportFormat } from './types'
 
 export const FORMAT_META: Record<ExportFormat, { label: string; ext: string; mime: string; hint: string }> = {
   webm: { label: 'WebM', ext: 'webm', mime: 'audio/webm', hint: 'Native · smallest' },
@@ -41,10 +42,11 @@ async function decode(blob: Blob): Promise<AudioBuffer> {
  *  Capped at two: LAME accepts no more, and a WAV beyond stereo would need a
  *  real downmix rather than dropping channels. MediaRecorder never gives us
  *  more than two from a microphone or a tab capture. */
-function planar(buf: AudioBuffer): Float32Array[] {
+function planar(buf: AudioBuffer, clip?: Clip): Float32Array[] {
   const numCh = Math.min(2, buf.numberOfChannels)
+  const [start, end] = clip ? clipSamples(clip, buf.sampleRate, buf.length) : [0, buf.length]
   const channels: Float32Array[] = []
-  for (let c = 0; c < numCh; c++) channels.push(buf.getChannelData(c))
+  for (let c = 0; c < numCh; c++) channels.push(buf.getChannelData(c).subarray(start, end))
   return channels
 }
 
@@ -70,12 +72,12 @@ async function toLameRate(buf: AudioBuffer): Promise<AudioBuffer> {
 
 // Produce a blob in the requested format. WebM passes through (already the
 // recorded container); WAV/MP3 decode to PCM then re-encode.
-export async function toFormat(recorded: Blob, format: ExportFormat): Promise<Blob> {
+export async function toFormat(recorded: Blob, format: ExportFormat, clip?: Clip): Promise<Blob> {
   if (format === 'webm') return recorded
   const pcm = await decode(recorded)
   // WAV carries whatever rate the recording has — no resample, so it stays a
   // lossless copy of what was captured.
-  if (format === 'wav') return encodeWav(planar(pcm), pcm.sampleRate)
+  if (format === 'wav') return encodeWav(planar(pcm, clip), pcm.sampleRate)
   const forMp3 = await toLameRate(pcm)
-  return encodeMp3(planar(forMp3), forMp3.sampleRate, MP3_KBPS)
+  return encodeMp3(planar(forMp3, clip), forMp3.sampleRate, MP3_KBPS)
 }

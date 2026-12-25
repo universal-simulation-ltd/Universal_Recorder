@@ -22,10 +22,11 @@ Images / QR / Signatures). Served at `opensource.unisim.co.uk/recorder`.
   self-view of the video, and an elapsed timer.
 - **Device pickers** — choose which microphone and camera to capture.
 - **Playback** — listen back / watch the finished clip in-page.
+- **Trim** — keep just part of a sound recording when saving it as MP3 or WAV.
 - **Save as** — WebM/Opus (native `MediaRecorder`), plus WAV (PCM muxer) and MP3
   (`lamejs`) transcoded on-device from the decoded audio.
-- **Local-first recents** — finished recordings are kept in IndexedDB; play,
-  re-download in any format, or delete.
+- **Local-first recents** — finished recordings are kept in IndexedDB; open
+  one again, re-download in any format, or delete (with Undo).
 
 ## Develop
 

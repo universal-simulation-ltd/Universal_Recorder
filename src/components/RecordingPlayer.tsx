@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Clip } from '../lib/types'
 
 interface Props {
   url: string
@@ -7,6 +8,9 @@ interface Props {
   onLevel: (level: number) => void
   /** True while the clip is actively playing. */
   onPlayingChange: (playing: boolean) => void
+  /** The part being kept: playback stays inside it, and moving either end
+   *  moves the playhead there so it can be heard. */
+  clip?: Clip | null
 }
 
 // Plays back a finished recording. Two jobs beyond a plain <audio>/<video>:
@@ -20,7 +24,7 @@ interface Props {
 //  2. Feed the studio visualiser. An AnalyserNode on the element turns playback
 //     into the same live level the recorder emits, so the box dances during
 //     playback too.
-export default function RecordingPlayer({ url, hasVideo, onLevel, onPlayingChange }: Props) {
+export default function RecordingPlayer({ url, hasVideo, onLevel, onPlayingChange, clip }: Props) {
   const mediaRef = useRef<HTMLMediaElement | null>(null)
   const [ready, setReady] = useState(false)
   const fixing = useRef(false)
@@ -28,6 +32,21 @@ export default function RecordingPlayer({ url, hasVideo, onLevel, onPlayingChang
   const ctxRef = useRef<AudioContext | null>(null)
   const analyserRef = useRef<AnalyserNode | null>(null)
   const rafRef = useRef<number | null>(null)
+
+  const last = useRef<Clip | null>(null)
+  useEffect(() => {
+    const el = mediaRef.current
+    const before = last.current
+    last.current = clip ?? null
+    if (!el || !clip || !ready) return
+    // The end moved: cue a couple of seconds before it. Otherwise the start.
+    el.currentTime = before && before.to !== clip.to ? Math.max(clip.from, clip.to - 2) : clip.from
+  }, [clip, ready])
+
+  function onTimeUpdate() {
+    const el = mediaRef.current
+    if (el && clip && !el.paused && el.currentTime >= clip.to) el.pause()
+  }
 
   // Reset the ready/duration-fix state whenever a new clip is loaded.
   useEffect(() => {
@@ -122,7 +141,12 @@ export default function RecordingPlayer({ url, hasVideo, onLevel, onPlayingChang
     controls: true,
     onLoadedMetadata,
     onDurationChange,
-    onPlay,
+    onPlay: () => {
+      const el = mediaRef.current
+      if (el && clip && (el.currentTime < clip.from || el.currentTime >= clip.to)) el.currentTime = clip.from
+      onPlay()
+    },
+    onTimeUpdate,
     onPlaying: onPlay,
     onPause: stopPump,
     onEnded: stopPump,

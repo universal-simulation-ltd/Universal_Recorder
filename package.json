@@ -14,7 +14,8 @@
     "test": "node scripts/run-unit-tests.mjs",
     "test:address": "node scripts/address.test.mjs",
     "test:theme": "node scripts/theme.test.mjs",
-    "test:countdown-prefs": "node --experimental-strip-types scripts/countdownPrefs.test.mjs"
+    "test:countdown-prefs": "node --experimental-strip-types scripts/countdownPrefs.test.mjs",
+    "test:clip": "node --experimental-strip-types scripts/clip.test.mjs"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",

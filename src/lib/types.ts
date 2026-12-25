@@ -34,6 +34,12 @@ export interface WebcamOverlay {
 // audio-only recordings — a screen capture has a video track).
 export type ExportFormat = 'webm' | 'mp3' | 'wav'
 
+/** The part of a recording to keep, in seconds. */
+export interface Clip {
+  from: number
+  to: number
+}
+
 export interface RecordingBlobResult {
   blob: Blob
   /** MediaRecorder's native container mime (e.g. audio/webm or video/webm). */

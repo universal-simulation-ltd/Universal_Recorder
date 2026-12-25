@@ -6,8 +6,9 @@ import { FORMAT_META, toFormat } from '../lib/encode'
 import { CONTAINER } from '../lib/layout'
 import { clearRecordings, deleteRecording, listRecordings, saveRecording } from '../lib/localRecordings'
 import { TakeBackup, discardUnfinished, findUnfinished, readUnfinished, type UnfinishedTake } from '../lib/takeBackup'
-import type { ExportFormat, PipPosition, PipShape, PipSize, Source, StoredRecording, WebcamOverlay } from '../lib/types'
+import type { Clip, ExportFormat, PipPosition, PipShape, PipSize, Source, StoredRecording, WebcamOverlay } from '../lib/types'
 import OverlayDesigner from './OverlayDesigner'
+import TrimControl from './TrimControl'
 import { useThemeStore } from '../stores/themeStore'
 import { COUNTDOWN_CHOICES, DEFAULT_COUNTDOWN_PREFS, clearCountdownPrefs, loadCountdownPrefs, saveCountdownPrefs } from '../lib/countdownPrefs'
 
@@ -161,6 +162,12 @@ function defaultName(): string {
   return `Recording ${new Date().toLocaleString()}`
 }
 
+/** A recording's name as a file name: only what a file system refuses is
+ *  replaced, so accents and other alphabets survive. */
+function fileStem(name: string): string {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, '_').replace(/^\.+/, '') || 'recording'
+}
+
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -280,6 +287,11 @@ export default function RecorderStudio({ onBusyChange }: {
   // Two-step guard on Delete all: the blobs are local-only, so there is nothing
   // to restore them from.
   const [confirmingClearAll, setConfirmingClearAll] = useState(false)
+  // The recording just deleted, held until the next delete so it can be undone.
+  const [deleted, setDeleted] = useState<StoredRecording | null>(null)
+  // The part of the take to keep when exporting sound; null = all of it.
+  const [trim, setTrim] = useState<Clip | null>(null)
+  useEffect(() => { setTrim(null) }, [current?.id])
 
   const recorderRef = useRef<AudioRecorder | null>(null)
   const backupRef = useRef<TakeBackup | null>(null)
@@ -694,17 +706,15 @@ export default function RecorderStudio({ onBusyChange }: {
   // Screen recordings are already in their final container (MP4/WebM) — just save
   // the blob with the right extension; there's no audio-only transcode for video.
   function handleDownloadNative(rec: StoredRecording) {
-    const base = rec.name.replace(/[^\w.-]+/g, '_').replace(/_+/g, '_')
-    download(rec.blob, `${base}.${nativeExt(rec)}`)
+    download(rec.blob, `${fileStem(rec.name)}.${nativeExt(rec)}`)
   }
 
-  async function handleDownload(rec: StoredRecording, format: ExportFormat) {
+  async function handleDownload(rec: StoredRecording, format: ExportFormat, clip?: Clip) {
     const key = `${rec.id}:${format}`
     setBusyFormat(key)
     try {
-      const blob = await toFormat(rec.blob, format)
-      const base = rec.name.replace(/[^\w.-]+/g, '_').replace(/_+/g, '_')
-      download(blob, `${base}.${FORMAT_META[format].ext}`)
+      const blob = await toFormat(rec.blob, format, clip)
+      download(blob, `${fileStem(rec.name)}.${FORMAT_META[format].ext}`)
     } catch (err) {
       setError(`Could not export ${FORMAT_META[format].label}: ${(err as Error).message}`)
     } finally {
@@ -712,14 +722,39 @@ export default function RecorderStudio({ onBusyChange }: {
     }
   }
 
-  async function handleDelete(id: string) {
-    await deleteRecording(id)
+  async function handleDelete(rec: StoredRecording) {
+    await deleteRecording(rec.id)
+    setDeleted(rec)
     void refreshRecents()
-    if (current?.id === id) handleNew()
+    if (current?.id === rec.id) handleNew()
+  }
+
+  async function handleUndoDelete() {
+    if (!deleted) return
+    try {
+      await saveRecording(deleted)
+      setDeleted(null)
+      void refreshRecents()
+    } catch {
+      setError('There isn’t room to put that recording back.')
+    }
+  }
+
+  /** Load a saved recording into the result box, to play, trim and download. */
+  function handleOpen(rec: StoredRecording) {
+    if (busy) return
+    if (currentUrl) URL.revokeObjectURL(currentUrl)
+    setError(null)
+    setWarning(null)
+    setCurrent(rec)
+    setCurrentUrl(URL.createObjectURL(rec.blob))
+    setElapsed(rec.durationSec)
+    setStatus('done')
   }
 
   async function handleDeleteAll() {
     await clearRecordings()
+    setDeleted(null)
     unfinished.forEach(handleDiscard)
     setConfirmingClearAll(false)
     setRenamingId(null) // the row being renamed no longer exists
@@ -765,7 +800,7 @@ export default function RecorderStudio({ onBusyChange }: {
           <span>
             There’s an unfinished recording from {new Date(unfinished[0].startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} ({fmtTime(unfinished[0].durationSec)}).
           </span>
-          <span className="flex gap-1">
+          <span className="flex shrink-0 gap-1">
             <button type="button" className="u-btn" onClick={() => void handleRestore(unfinished[0])}>Restore</button>
             <button type="button" className="u-btn u-btn--quiet" onClick={() => handleDiscard(unfinished[0])}>Discard</button>
           </span>
@@ -1244,7 +1279,11 @@ export default function RecorderStudio({ onBusyChange }: {
               hasVideo={current.hasVideo}
               onLevel={setPlaybackLevel}
               onPlayingChange={setPlaying}
+              clip={trim}
             />
+          )}
+          {!current.hasVideo && (
+            <TrimControl key={current.id} duration={current.durationSec} value={trim} onChange={setTrim} />
           )}
           <div className="mt-4">
             <div className="text-xs uppercase tracking-wide text-slate-500 font-medium mb-1.5 dark:text-slate-400">Download as</div>
@@ -1258,10 +1297,12 @@ export default function RecorderStudio({ onBusyChange }: {
                   {nativeExt(current).toUpperCase()} video
                 </button>
               ) : (
-                AUDIO_FORMATS.map(f => (
+                // WebM is the recording as made and can't be cut, so a
+                // trimmed take is offered as MP3 or WAV.
+                AUDIO_FORMATS.filter(f => !trim || f !== 'webm').map(f => (
                   <button
                     key={f}
-                    onClick={() => handleDownload(current, f)}
+                    onClick={() => handleDownload(current, f, trim ?? undefined)}
                     disabled={busyFormat !== null}
                     className="u-btn disabled:cursor-wait"
                     title={FORMAT_META[f].hint}
@@ -1274,6 +1315,16 @@ export default function RecorderStudio({ onBusyChange }: {
             </div>
           </div>
         </section>
+      )}
+
+      {deleted && (
+        <div role="status" className="mt-6 flex items-center justify-between gap-x-4 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+          <span className="min-w-0 break-words">Deleted “{deleted.name}”.</span>
+          <span className="flex shrink-0 gap-1">
+            <button type="button" className="u-btn u-btn--sm" onClick={() => void handleUndoDelete()}>Undo</button>
+            <button type="button" className="u-btn u-btn--quiet u-btn--sm" aria-label="Dismiss" onClick={() => setDeleted(null)}>×</button>
+          </span>
+        </div>
       )}
 
       {/* Recents */}
@@ -1354,6 +1405,14 @@ export default function RecorderStudio({ onBusyChange }: {
                   {renamingId !== r.id && (
                     <div className="shrink-0 flex items-center gap-2 text-xs">
                       <button
+                        onClick={() => handleOpen(r)}
+                        disabled={busy}
+                        className="text-slate-400 hover:text-orange-700 disabled:opacity-50 dark:hover:text-orange-400"
+                        aria-label={`Open ${r.name}`}
+                      >
+                        Open
+                      </button>
+                      <button
                         onClick={() => startRename(r)}
                         className="text-slate-400 hover:text-orange-700 dark:hover:text-orange-400"
                         aria-label={`Rename ${r.name}`}
@@ -1361,7 +1420,7 @@ export default function RecorderStudio({ onBusyChange }: {
                         Rename
                       </button>
                       <button
-                        onClick={() => handleDelete(r.id)}
+                        onClick={() => void handleDelete(r)}
                         className="text-slate-400 hover:text-red-600 dark:hover:text-red-400"
                         aria-label={`Delete ${r.name}`}
                       >
