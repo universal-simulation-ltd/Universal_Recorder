@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useT } from '../i18n'
 import type { PipPosition, PipShape, PipSize } from '../lib/types'
 
 // A live, WYSIWYG preview of the webcam picture-in-picture BEFORE recording.
@@ -37,6 +38,7 @@ const SIZE_FRACTION: Record<PipSize, number> = { sm: 0.16, md: 0.23, lg: 0.3 }
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
 
 export default function OverlayDesigner({ stream, backdrop, shape, size, position, x, y, isPip, onDrag }: Props) {
+  const { t } = useT()
   const stageRef = useRef<HTMLDivElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const [stage, setStage] = useState({ w: 0, h: 0 })
@@ -117,7 +119,7 @@ export default function OverlayDesigner({ stream, backdrop, shape, size, positio
               // what will be recorded, with no live mirror-tunnel.
               <img
                 src={backdrop}
-                alt="Your screen"
+                alt={t('Your screen')}
                 onLoad={e => {
                   const im = e.currentTarget
                   if (im.naturalWidth > 0) setBgAspect(`${im.naturalWidth} / ${im.naturalHeight}`)
@@ -127,13 +129,13 @@ export default function OverlayDesigner({ stream, backdrop, shape, size, positio
             ) : (
               // Stand-in "screen" until the user grabs a real screenshot.
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <span className="text-xs font-medium uppercase tracking-wide text-white/20">Your screen</span>
+                <span className="text-xs font-medium uppercase tracking-wide text-white/20">{t('Your screen')}</span>
               </div>
             )}
             <div
               role="button"
               tabIndex={0}
-              aria-label="Drag to position the webcam overlay"
+              aria-label={t('Drag to position the webcam overlay')}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={endDrag}
@@ -175,9 +177,9 @@ export default function OverlayDesigner({ stream, backdrop, shape, size, positio
       <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
         {isPip
           ? backdrop
-            ? 'Drag the camera to place it over your screen. Pick a shape and size — your layout is remembered on this device.'
-            : 'Drag the camera to place it, then pick a shape and size. Use “Live preview” to drop in a still of your real screen.'
-          : 'Full-frame preview. Add Screen to overlay the camera as a draggable picture-in-picture.'}
+            ? t('Drag the camera to place it over your screen. Pick a shape and size; your layout is remembered on this device.')
+            : t('Drag the camera to place it, then pick a shape and size. Press Preview to drop in a still of your real screen.')
+          : t('Full-frame preview. Add Screen to overlay the camera as a draggable picture-in-picture.')}
       </p>
     </div>
   )

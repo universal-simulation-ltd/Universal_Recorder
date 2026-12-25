@@ -1,3 +1,4 @@
+import { useT } from '../i18n'
 import { moveClip } from '../lib/clip'
 import type { Clip } from '../lib/types'
 
@@ -13,6 +14,7 @@ export default function TrimControl({ duration, value, onChange }: {
   value: Clip | null
   onChange: (next: Clip | null) => void
 }) {
+  const { t } = useT()
   if (duration < 1) return null
   const { from, to } = value ?? { from: 0, to: duration }
   const row = (end: 'from' | 'to', label: string, at: number) => (
@@ -37,13 +39,13 @@ export default function TrimControl({ duration, value, onChange }: {
   )
   return (
     <details className="mt-4" data-testid="trim">
-      <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Trim</summary>
+      <summary className="cursor-pointer text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('Trim')}</summary>
       <div className="mt-2 space-y-2">
-        {row('from', 'Start', from)}
-        {row('to', 'End', to)}
+        {row('from', t('Start'), from)}
+        {row('to', t('End'), to)}
         {value && (
           <button type="button" className="u-btn u-btn--quiet u-btn--sm" onClick={() => onChange(null)}>
-            Keep it all
+            {t('Keep it all')}
           </button>
         )}
       </div>

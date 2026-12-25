@@ -22,6 +22,8 @@ Images / QR / Signatures). Served at `opensource.unisim.co.uk/recorder`.
   self-view of the video, and an elapsed timer.
 - **Device pickers** — choose which microphone and camera to capture.
 - **Playback** — listen back / watch the finished clip in-page.
+- **Eight languages** — English, German, Spanish, French, Italian, Portuguese
+  (Brazil and Portugal) and Turkish.
 - **Trim** — keep just part of a sound recording when saving it as MP3 or WAV.
 - **Edit in Universal Video** — on the hosted copy, an MP4 recording opens
   straight in Universal Video, passed across on your own device.

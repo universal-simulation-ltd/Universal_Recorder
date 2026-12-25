@@ -8,6 +8,8 @@ import { clearRecordings, deleteRecording, listRecordings, saveRecording } from 
 import { TakeBackup, discardUnfinished, findUnfinished, readUnfinished, type UnfinishedTake } from '../lib/takeBackup'
 import type { Clip, ExportFormat, PipPosition, PipShape, PipSize, Source, StoredRecording, WebcamOverlay } from '../lib/types'
 import OverlayDesigner from './OverlayDesigner'
+import { useT } from '../i18n'
+import { rich } from '../i18n/rich'
 import { canSendToVideo, leaveForVideo } from '../lib/handoff'
 import TrimControl from './TrimControl'
 import { useThemeStore } from '../stores/themeStore'
@@ -100,11 +102,11 @@ function nativeExt(rec: StoredRecording): string {
 
 // Human label for a recording's sources, tolerant of older records that stored a
 // single `source` string ('mic' | 'system' | 'both') before multi-select.
-function sourceLabels(rec: StoredRecording): string {
+function sourceLabels(rec: StoredRecording, tr: (text: string) => string): string {
   const legacy = (rec as unknown as { source?: string }).source
   const list: Source[] =
     rec.sources ?? (legacy === 'both' ? ['mic', 'system'] : legacy ? [legacy as Source] : [])
-  return list.map(s => SOURCES.find(x => x.id === s)?.label ?? s).join(' + ') || '—'
+  return list.map(s => tr(SOURCES.find(x => x.id === s)?.label ?? s)).join(' + ') || '—'
 }
 
 // Mobile browsers don't support system-audio or screen capture (`getDisplayMedia`),
@@ -159,8 +161,8 @@ function uid(): string {
   return `${Date.now().toString(36)}-${Math.floor(performance.now()).toString(36)}`
 }
 
-function defaultName(): string {
-  return `Recording ${new Date().toLocaleString()}`
+function defaultName(t: ReturnType<typeof useT>['t'], locale?: string, when = new Date()): string {
+  return t('Recording {when}', { when: when.toLocaleString(locale) })
 }
 
 /** A recording's name as a file name: only what a file system refuses is
@@ -225,6 +227,7 @@ export default function RecorderStudio({ onBusyChange }: {
       App withholds its Reset to defaults then, as Compress/Converter do. */
   onBusyChange?: (busy: boolean) => void
 } = {}) {
+  const { t, tr, locale } = useT()
   const [isMobile] = useState(isMobileBrowser)
   const [canSystemAudio] = useState(systemAudioSupported)
   const [canScreen] = useState(screenSupported)
@@ -265,7 +268,10 @@ export default function RecorderStudio({ onBusyChange }: {
   const [countdownLeft, setCountdownLeft] = useState<number | null>(null)
   // Between the Start click and the recorder actually running (picker + countdown).
   const [starting, setStarting] = useState(false)
-  const [name, setName] = useState<string>(defaultName)
+  // Null until typed in, so the default follows the language.
+  const [typedName, setName] = useState<string | null>(null)
+  const [namedAt, setNamedAt] = useState(() => new Date())
+  const name = typedName ?? defaultName(t, locale, namedAt)
   const [status, setStatus] = useState<Status>('idle')
   const [level, setLevel] = useState(0)
   const [elapsed, setElapsed] = useState(0)
@@ -556,7 +562,7 @@ export default function RecorderStudio({ onBusyChange }: {
     setStarting(true)
     const rec = new AudioRecorder()
     recorderRef.current = rec
-    const backup = new TakeBackup({ name: name.trim() || defaultName(), sources })
+    const backup = new TakeBackup({ name: name.trim() || defaultName(t, locale), sources })
     try {
       const started = await rec.start({
         sources,
@@ -615,7 +621,7 @@ export default function RecorderStudio({ onBusyChange }: {
       const result = await rec.stop()
       const stored: StoredRecording = {
         id: uid(),
-        name: name.trim() || defaultName(),
+        name: name.trim() || defaultName(t, locale),
         createdAt: Date.now(),
         durationSec: result.durationSec,
         mimeType: result.mimeType,
@@ -688,7 +694,8 @@ export default function RecorderStudio({ onBusyChange }: {
     setCurrentUrl(null)
     setElapsed(0)
     setWarning(null)
-    setName(defaultName()) // fresh default for the next take
+    setName(null)
+    setNamedAt(new Date()) // fresh default for the next take
     setStatus('idle')
   }
 
@@ -727,7 +734,7 @@ export default function RecorderStudio({ onBusyChange }: {
       const blob = await toFormat(rec.blob, format, clip)
       download(blob, `${fileStem(rec.name)}.${FORMAT_META[format].ext}`)
     } catch (err) {
-      setError(`Could not export ${FORMAT_META[format].label}: ${(err as Error).message}`)
+      setError(t('Could not export {format}: {reason}', { format: FORMAT_META[format].label, reason: tr((err as Error).message) }))
     } finally {
       setBusyFormat(null)
     }
@@ -796,24 +803,22 @@ export default function RecorderStudio({ onBusyChange }: {
     <div className={`${CONTAINER} py-8 lg:py-12`}>
       <header className="mb-7 text-center">
         <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-          Record audio &amp; screen that{' '}
-          <span className="block text-orange-600 dark:text-orange-400">stays on your device.</span>
+          {t('Record audio & screen that')}{' '}
+          <span className="block text-orange-600 dark:text-orange-400">{t('stays on your device.')}</span>
         </h1>
         <p className="mt-3 text-slate-600 max-w-xl mx-auto dark:text-slate-300">
-          Capture your microphone, your system audio, your screen and your webcam — pick any
-          combination — then save it. Recordings are kept in this browser, on this device; nothing
-          is uploaded.
+          {t('Capture your microphone, your system audio, your screen and your webcam: pick any combination, then save it. Recordings are kept in this browser, on this device; nothing is uploaded.')}
         </p>
       </header>
 
       {unfinished[0] && !busy && (
         <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
           <span>
-            There’s an unfinished recording from {new Date(unfinished[0].startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} ({fmtTime(unfinished[0].durationSec)}).
+            {t('There’s an unfinished recording from {when} ({length}).', { when: new Date(unfinished[0].startedAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }), length: fmtTime(unfinished[0].durationSec) })}
           </span>
           <span className="flex shrink-0 gap-1">
-            <button type="button" className="u-btn" onClick={() => void handleRestore(unfinished[0])}>Restore</button>
-            <button type="button" className="u-btn u-btn--quiet" onClick={() => handleDiscard(unfinished[0])}>Discard</button>
+            <button type="button" className="u-btn" onClick={() => void handleRestore(unfinished[0])}>{t('Restore')}</button>
+            <button type="button" className="u-btn u-btn--quiet" onClick={() => handleDiscard(unfinished[0])}>{t('Discard')}</button>
           </span>
         </div>
       )}
@@ -823,7 +828,7 @@ export default function RecorderStudio({ onBusyChange }: {
           newcomer guessing that ticking a card is how you begin — the
           transport only appears once a source is chosen. */}
       <h2 className="mb-3 text-base font-semibold text-slate-900 dark:text-slate-100">
-        What do you want to record?
+        {t('What do you want to record?')}
       </h2>
 
       {/* Source picker — pick any combination */}
@@ -838,7 +843,7 @@ export default function RecorderStudio({ onBusyChange }: {
               disabled={live || s.disabled}
               role="checkbox"
               aria-checked={active}
-              title={s.disabled ? s.note : undefined}
+              title={s.disabled && s.note ? tr(s.note) : undefined}
               className={[
                 'relative text-left rounded-xl border p-4 transition-colors disabled:cursor-not-allowed',
                 s.disabled ? 'opacity-50' : 'disabled:opacity-60',
@@ -857,10 +862,10 @@ export default function RecorderStudio({ onBusyChange }: {
                 ✓
               </span>
               <div className="text-2xl">{s.icon}</div>
-              <div className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{s.label}</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">{s.blurb}</div>
+              <div className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{tr(s.label)}</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{tr(s.blurb)}</div>
               {s.disabled && s.note && (
-                <div className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">{s.note}</div>
+                <div className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">{tr(s.note)}</div>
               )}
             </button>
           )
@@ -873,16 +878,16 @@ export default function RecorderStudio({ onBusyChange }: {
         <div className={`grid gap-3 mb-2 ${isMobile ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'}`}>
           {needsMic && (
             <select
-              aria-label="Microphone"
+              aria-label={t('Microphone')}
               value={micId}
               onChange={e => setMicId(e.target.value)}
               disabled={live}
               className="lg:col-start-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
-              <option value="">Default microphone</option>
+              <option value="">{t('Default microphone')}</option>
               {mics.map((m, i) => (
                 <option key={m.deviceId || i} value={m.deviceId}>
-                  {m.label || `Microphone ${i + 1}`}
+                  {m.label || t('Microphone {n}', { n: i + 1 })}
                 </option>
               ))}
             </select>
@@ -892,43 +897,43 @@ export default function RecorderStudio({ onBusyChange }: {
             // the device. This matches the dropdowns' style but only ever reads
             // "All audio" (one option, nothing else to pick).
             <select
-              aria-label="System audio"
+              aria-label={t('System audio')}
               value="all"
               onChange={() => {}}
               disabled={live}
-              title="System audio captures all sound playing on this device"
+              title={t('System audio captures all sound playing on this device')}
               className="lg:col-start-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
-              <option value="all">All audio</option>
+              <option value="all">{t('All audio')}</option>
             </select>
           )}
           {sources.includes('screen') && canScreen && (
             <select
-              aria-label="Screen type"
+              aria-label={t('Screen type')}
               value={surface}
               onChange={e => setSurface(e.target.value as 'monitor' | 'window' | 'browser')}
               disabled={live}
-              title="Which surface the share picker opens on (Chrome — you still confirm)"
+              title={t('Which surface the share picker opens on (Chrome: you still confirm)')}
               className="lg:col-start-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
-              <option value="monitor">Entire screen</option>
-              <option value="window">A window</option>
-              <option value="browser">A browser tab</option>
+              <option value="monitor">{t('Entire screen')}</option>
+              <option value="window">{t('A window')}</option>
+              <option value="browser">{t('A browser tab')}</option>
             </select>
           )}
           {usesWebcam && canWebcam && (
             <select
-              aria-label="Camera"
+              aria-label={t('Camera')}
               value={camId}
               onChange={e => setCamId(e.target.value)}
               disabled={live}
-              title="Which camera to use for the webcam overlay"
+              title={t('Which camera to use for the webcam overlay')}
               className="lg:col-start-4 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             >
-              <option value="">Default camera</option>
+              <option value="">{t('Default camera')}</option>
               {cameras.map((c, i) => (
                 <option key={c.deviceId || i} value={c.deviceId}>
-                  {c.label || `Camera ${i + 1}`}
+                  {c.label || t('Camera {n}', { n: i + 1 })}
                 </option>
               ))}
             </select>
@@ -963,11 +968,7 @@ export default function RecorderStudio({ onBusyChange }: {
                   disabled={previewing}
                   className="u-btn disabled:cursor-wait"
                 >
-                  {previewing
-                    ? 'Starting preview…'
-                    : hasPreviewed
-                      ? '↻ Refresh preview'
-                      : '▶ Preview'}
+                  {previewing ? t('Starting preview…') : hasPreviewed ? t('↻ Refresh preview') : t('▶ Preview')}
                 </button>
                 {hasPreviewed && (
                   <button
@@ -975,13 +976,13 @@ export default function RecorderStudio({ onBusyChange }: {
                     onClick={clearPreview}
                     className="text-xs text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
                   >
-                    Clear
+                    {t('Clear')}
                   </button>
                 )}
                 <span className="text-[11px] text-slate-400">
                   {webcamPip
-                    ? 'Turns on your camera and grabs a still of your screen — a one-shot frame, no live mirror-tunnel.'
-                    : 'Turns on your camera so you can frame it before recording.'}
+                    ? t('Turns on your camera and grabs a still of your screen: a one-shot frame, no live mirror-tunnel.')
+                    : t('Turns on your camera so you can frame it before recording.')}
                 </span>
               </div>
             </>
@@ -990,7 +991,7 @@ export default function RecorderStudio({ onBusyChange }: {
             {/* min-w-0 / max-w-full: on a phone the four corners are wider than
                 the screen, so the tray scrolls sideways instead of the page. */}
             <div className="flex min-w-0 max-w-full items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Overlay position</span>
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('Overlay position')}</span>
               <div className="u-tabs min-w-0">
                 {PIP_POSITIONS.map(p => (
                   <button
@@ -1002,13 +1003,13 @@ export default function RecorderStudio({ onBusyChange }: {
                     aria-pressed={pipPosition === p.id && pipX === null}
                     className="u-tab"
                   >
-                    {p.label}
+                    {tr(p.label)}
                   </button>
                 ))}
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Size</span>
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('Size')}</span>
               <div className="u-tabs">
                 {PIP_SIZES.map(sz => (
                   <button
@@ -1018,13 +1019,13 @@ export default function RecorderStudio({ onBusyChange }: {
                     aria-pressed={pipSize === sz.id}
                     className="u-tab"
                   >
-                    {sz.label}
+                    {tr(sz.label)}
                   </button>
                 ))}
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Shape</span>
+              <span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('Shape')}</span>
               <div className="u-tabs">
                 {PIP_SHAPES.map(sh => (
                   <button
@@ -1034,7 +1035,7 @@ export default function RecorderStudio({ onBusyChange }: {
                     aria-pressed={pipShape === sh.id}
                     className="u-tab"
                   >
-                    {sh.label}
+                    {tr(sh.label)}
                   </button>
                 ))}
               </div>
@@ -1042,8 +1043,8 @@ export default function RecorderStudio({ onBusyChange }: {
           </div>
           <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
             {webcamPip
-              ? 'Drag the camera in the preview to place it anywhere; shape, position and size can all be changed while recording too.'
-              : 'Add Screen to overlay the camera as a picture-in-picture — otherwise the webcam records full-frame.'}
+              ? t('Drag the camera in the preview to place it anywhere; shape, position and size can all be changed while recording too.')
+              : t('Add Screen to overlay the camera as a picture-in-picture; otherwise the webcam records full-frame.')}
           </p>
         </div>
       )}
@@ -1059,11 +1060,11 @@ export default function RecorderStudio({ onBusyChange }: {
             style={{ aspectRatio: '16 / 9' }}
           >
             {screenShot ? (
-              <img src={screenShot} alt="Your screen" className="absolute inset-0 h-full w-full object-contain" />
+              <img src={screenShot} alt={t('Your screen')} className="absolute inset-0 h-full w-full object-contain" />
             ) : (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <span className="text-xs font-medium uppercase tracking-wide text-white/25">
-                  Press Preview to check your screen
+                  {t('Press Preview to check your screen')}
                 </span>
               </div>
             )}
@@ -1075,7 +1076,7 @@ export default function RecorderStudio({ onBusyChange }: {
               disabled={previewing}
               className="u-btn disabled:cursor-wait"
             >
-              {previewing ? 'Starting preview…' : hasPreviewed ? '↻ Refresh preview' : '▶ Preview'}
+              {previewing ? t('Starting preview…') : hasPreviewed ? t('↻ Refresh preview') : t('▶ Preview')}
             </button>
             {hasPreviewed && (
               <button
@@ -1083,22 +1084,21 @@ export default function RecorderStudio({ onBusyChange }: {
                 onClick={clearPreview}
                 className="text-xs text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
               >
-                Clear
+                {t('Clear')}
               </button>
             )}
             <span className="text-[11px] text-slate-400">
-              Grabs a still of your screen so you can confirm what will be captured — no live mirror-tunnel.
+              {t('Grabs a still of your screen so you can confirm what will be captured (no live mirror-tunnel).')}
             </span>
           </div>
         </div>
       )}
 
-      <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">Tip: tick more than one to record them together.</p>
+      <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">{t('Tip: tick more than one to record them together.')}</p>
 
       {isMobile && (
         <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
-          On mobile, only microphone recording is available — system-audio and screen capture aren’t
-          supported by mobile browsers.
+          {t('On mobile, only microphone recording is available: mobile browsers can’t capture system audio or the screen.')}
         </p>
       )}
 
@@ -1107,30 +1107,27 @@ export default function RecorderStudio({ onBusyChange }: {
           a first visit reads like something going wrong. */}
       {!live && status !== 'done' && (sources.includes('mic') || usesWebcam) && (
         <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
-          Your browser will ask to use your{' '}
-          {sources.includes('mic') && usesWebcam ? 'microphone and camera' : usesWebcam ? 'camera' : 'microphone'}
-          {' '}— choose <strong>Allow</strong>. It’s only used while you record, and the recording stays on
-          this device.
+          {rich(sources.includes('mic') && usesWebcam
+            ? t('Your browser will ask to use your microphone and camera: choose **Allow**. They’re only used while you record, and the recording stays on this device.')
+            : usesWebcam
+              ? t('Your browser will ask to use your camera: choose **Allow**. It’s only used while you record, and the recording stays on this device.')
+              : t('Your browser will ask to use your microphone: choose **Allow**. It’s only used while you record, and the recording stays on this device.'))}
         </p>
       )}
 
       {!isMobile && usesDisplay && (
         <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
-          When the share picker opens, choose a tab, window or screen
-          {sources.includes('system') && <> and tick <strong>Share audio</strong> to include system audio</>}.
+          {t('When the share picker opens, choose a tab, window or screen.')}
+          {sources.includes('system') && <> {rich(t('Tick **Share audio** there to include system audio.'))}</>}
           {sources.includes('system') && !sources.includes('screen') && (
-            <> Chrome needs you to pick a screen or tab to grant audio — the screen itself isn’t recorded,
-            only the sound.</>
+            <> {t('Chrome needs you to pick a screen or tab to grant audio: the screen itself isn’t recorded, only the sound.')}</>
           )}
         </p>
       )}
 
       {!isMobile && usesVisual && (
         <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
-          Press <strong>Preview</strong> to turn on your camera / grab a still of your screen so you
-          can frame everything first — recording stays disabled until you do. Nothing is captured
-          until then, and the {usesWebcam ? 'webcam feed is' : 'screen is'} composited on-device and
-          never uploaded.
+          {rich(t('Press **Preview** to frame everything first; recording stays off until you do. Nothing is captured until then, and it is all put together on your device and never uploaded.'))}
         </p>
       )}
 
@@ -1150,13 +1147,13 @@ export default function RecorderStudio({ onBusyChange }: {
           />
           <span className="text-3xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{fmtTime(elapsed)}</span>
           <span className="text-xs uppercase tracking-wide text-slate-400">
-            {recording ? 'Recording' : paused ? 'Paused' : status === 'done' ? 'Stopped' : starting ? 'Starting' : 'Ready'}
+            {recording ? t('Recording') : paused ? t('Paused') : status === 'done' ? t('Stopped') : starting ? t('Starting') : t('Ready')}
           </span>
         </div>
 
         {countdownLeft != null && (
           <p className="mt-2 text-center text-sm font-semibold text-orange-700 dark:text-orange-400" role="status" aria-live="polite">
-            Recording starts in {countdownLeft}…
+            {t('Recording starts in {n}…', { n: countdownLeft })}
           </p>
         )}
 
@@ -1183,16 +1180,16 @@ export default function RecorderStudio({ onBusyChange }: {
         {!live && status !== 'done' && (
           <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
             <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-              Countdown
+              {t('Countdown')}
               <select
-                aria-label="Countdown length"
+                aria-label={t('Countdown length')}
                 value={countdownSeconds}
                 onChange={e => setCountdownSeconds(Number(e.target.value))}
                 disabled={starting}
                 className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               >
                 {COUNTDOWN_CHOICES.map(n => (
-                  <option key={n} value={n}>{n === 0 ? 'No countdown' : `${n} seconds`}</option>
+                  <option key={n} value={n}>{n === 0 ? t('No countdown') : t('{n} seconds', { n })}</option>
                 ))}
               </select>
             </label>
@@ -1206,9 +1203,9 @@ export default function RecorderStudio({ onBusyChange }: {
                     disabled={starting}
                     className="h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-500"
                   />
-                  Mute the countdown beep
+                  {t('Mute the countdown beep')}
                 </label>
-                <span className="text-[11px] text-slate-400">Beeps play out loud only — never recorded.</span>
+                <span className="text-[11px] text-slate-400">{t('Beeps play out loud only and are never recorded.')}</span>
               </>
             )}
           </div>
@@ -1218,49 +1215,49 @@ export default function RecorderStudio({ onBusyChange }: {
           {!live && status !== 'done' && (
             <>
               <input
-                aria-label="Recording name"
+                aria-label={t('Recording name')}
                 type="text"
                 value={name}
                 onChange={e => setName(e.target.value)}
-                placeholder={defaultName()}
+                placeholder={defaultName(t, locale)}
                 disabled={starting}
                 className="flex-1 min-w-[10rem] rounded-lg border border-slate-300 px-3 py-2.5 text-sm bg-white focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-400"
               />
               <button
                 onClick={handleStart}
                 disabled={sources.length === 0 || starting || startBlockedByPreview}
-                title={startBlockedByPreview ? 'Press Preview first to check your camera / screen' : undefined}
+                title={startBlockedByPreview ? t('Press Preview first to check your camera / screen') : undefined}
                 className="u-btn u-btn--primary shrink-0"
               >
                 <span className="u-btn__key" aria-hidden>●</span>
-                {starting ? 'Starting…' : 'Start recording'}
+                {starting ? t('Starting…') : t('Start recording')}
               </button>
             </>
           )}
           {recording && (
             <button onClick={handlePause} className="rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
-              ❚❚ Pause
+              {t('❚❚ Pause')}
             </button>
           )}
           {paused && (
             <button onClick={handleResume} className="rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
-              ▶ Resume
+              {t('▶ Resume')}
             </button>
           )}
           {live && (
             <button onClick={handleStop} className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300">
-              ■ Stop
+              {t('■ Stop')}
             </button>
           )}
         </div>
 
         {!live && startBlockedByPreview && !error && (
           <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
-            Press <strong>Preview</strong> above to check your {usesWebcam && sources.includes('screen') ? 'camera and screen' : usesWebcam ? 'camera' : 'screen'} — then Start recording unlocks.
+            {t('Press Preview first to check your camera / screen, then start recording.')}
           </p>
         )}
-        {warning && <p className="mt-4 text-sm text-amber-700 dark:text-amber-400">{warning}</p>}
-        {error && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{error}</p>}
+        {warning && <p className="mt-4 text-sm text-amber-700 dark:text-amber-400">{tr(warning)}</p>}
+        {error && <p className="mt-4 text-sm text-red-700 dark:text-red-400">{tr(error)}</p>}
       </section>
       )}
 
@@ -1269,7 +1266,7 @@ export default function RecorderStudio({ onBusyChange }: {
           (BRANDING.md → Boxes, C), its neutral tab saying what it is. */}
       {status === 'done' && current && (
         <section className="u-box u-box--key mt-6 border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <span className="u-box__key">Your recording</span>
+          <span className="u-box__key">{t('Your recording')}</span>
           <div className="flex items-center justify-between gap-3">
             <h2 className="min-w-0 font-semibold text-slate-900 dark:text-slate-100">
               <span className="break-words">{current.name}</span>
@@ -1280,7 +1277,7 @@ export default function RecorderStudio({ onBusyChange }: {
               className="u-btn u-btn--primary"
             >
               <span className="u-btn__key" aria-hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></span>
-              New recording
+              {t('New recording')}
             </button>
           </div>
           {currentUrl && (
@@ -1297,7 +1294,7 @@ export default function RecorderStudio({ onBusyChange }: {
             <TrimControl key={current.id} duration={current.durationSec} value={trim} onChange={setTrim} />
           )}
           <div className="mt-4">
-            <div className="text-xs uppercase tracking-wide text-slate-500 font-medium mb-1.5 dark:text-slate-400">Download as</div>
+            <div className="text-xs uppercase tracking-wide text-slate-500 font-medium mb-1.5 dark:text-slate-400">{t('Download as')}</div>
             <div className="flex flex-wrap gap-2">
               {current.hasVideo ? (
                 <>
@@ -1306,11 +1303,11 @@ export default function RecorderStudio({ onBusyChange }: {
                   className="u-btn"
                 >
                   <span className="u-btn__key" aria-hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14" /></svg></span>
-                  {nativeExt(current).toUpperCase()} video
+                  {t('{type} video', { type: nativeExt(current).toUpperCase() })}
                 </button>
                 {nativeExt(current) === 'mp4' && canSendToVideo() && (
                   <button onClick={() => void handleSendToVideo(current)} className="u-btn">
-                    Edit in Universal Video
+                    {t('Edit in Universal Video')}
                   </button>
                 )}
                 </>
@@ -1323,10 +1320,10 @@ export default function RecorderStudio({ onBusyChange }: {
                     onClick={() => handleDownload(current, f, trim ?? undefined)}
                     disabled={busyFormat !== null}
                     className="u-btn disabled:cursor-wait"
-                    title={FORMAT_META[f].hint}
+                    title={tr(FORMAT_META[f].hint)}
                   >
                     <span className="u-btn__key" aria-hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14" /></svg></span>
-                    {busyFormat === `${current.id}:${f}` ? 'Encoding…' : FORMAT_META[f].label}
+                    {busyFormat === `${current.id}:${f}` ? t('Encoding…') : FORMAT_META[f].label}
                   </button>
                 ))
               )}
@@ -1337,10 +1334,10 @@ export default function RecorderStudio({ onBusyChange }: {
 
       {deleted && (
         <div role="status" className="mt-6 flex items-center justify-between gap-x-4 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
-          <span className="min-w-0 break-words">Deleted “{deleted.name}”.</span>
+          <span className="min-w-0 break-words">{t('Deleted “{name}”.', { name: deleted.name })}</span>
           <span className="flex shrink-0 gap-1">
-            <button type="button" className="u-btn u-btn--sm" onClick={() => void handleUndoDelete()}>Undo</button>
-            <button type="button" className="u-btn u-btn--quiet u-btn--sm" aria-label="Dismiss" onClick={() => setDeleted(null)}>×</button>
+            <button type="button" className="u-btn u-btn--sm" onClick={() => void handleUndoDelete()}>{t('Undo')}</button>
+            <button type="button" className="u-btn u-btn--quiet u-btn--sm" aria-label={t('Dismiss')} onClick={() => setDeleted(null)}>×</button>
           </span>
         </div>
       )}
@@ -1363,25 +1360,25 @@ export default function RecorderStudio({ onBusyChange }: {
                 >
                   ▶
                 </span>
-                On this device ({recents.length})
+                {t('On this device ({n})', { n: recents.length })}
               </button>
             </h2>
             {confirmingClearAll ? (
               <div className="flex items-center gap-2 text-xs">
                 <span className="text-slate-500 dark:text-slate-400">
-                  Delete all {recents.length}? This can't be undone.
+                  {t('Delete all {n}? This can’t be undone.', { n: recents.length })}
                 </span>
                 <button
                   onClick={() => void handleDeleteAll()}
                   className="font-semibold text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
                 >
-                  Yes, delete
+                  {t('Yes, delete')}
                 </button>
                 <button
                   onClick={() => setConfirmingClearAll(false)}
                   className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
               </div>
             ) : (
@@ -1389,7 +1386,7 @@ export default function RecorderStudio({ onBusyChange }: {
                 onClick={() => setConfirmingClearAll(true)}
                 className="text-xs text-slate-400 hover:text-red-600 dark:hover:text-red-400"
               >
-                Delete all
+                {t('Delete all')}
               </button>
             )}
           </div>
@@ -1410,14 +1407,14 @@ export default function RecorderStudio({ onBusyChange }: {
                           }}
                           className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                         />
-                        <button onClick={() => saveRename(r)} className="shrink-0 text-xs font-semibold text-orange-700 hover:text-orange-800 dark:text-orange-400 dark:hover:text-orange-300">Save</button>
-                        <button onClick={cancelRename} className="shrink-0 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">Cancel</button>
+                        <button onClick={() => saveRename(r)} className="shrink-0 text-xs font-semibold text-orange-700 hover:text-orange-800 dark:text-orange-400 dark:hover:text-orange-300">{t('Save')}</button>
+                        <button onClick={cancelRename} className="shrink-0 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">{t('Cancel')}</button>
                       </div>
                     ) : (
                       <div className="font-medium text-slate-800 truncate dark:text-slate-100">{r.name}</div>
                     )}
                     <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {fmtTime(r.durationSec)} · {sourceLabels(r)}{r.hasVideo ? ' · video' : ''}
+                      {fmtTime(r.durationSec)} · {sourceLabels(r, tr)}{r.hasVideo ? ` · ${t('video')}` : ''}
                     </div>
                   </div>
                   {renamingId !== r.id && (
@@ -1426,23 +1423,23 @@ export default function RecorderStudio({ onBusyChange }: {
                         onClick={() => handleOpen(r)}
                         disabled={busy}
                         className="text-slate-400 hover:text-orange-700 disabled:opacity-50 dark:hover:text-orange-400"
-                        aria-label={`Open ${r.name}`}
+                        aria-label={t('Open {name}', { name: r.name })}
                       >
-                        Open
+                        {t('Open')}
                       </button>
                       <button
                         onClick={() => startRename(r)}
                         className="text-slate-400 hover:text-orange-700 dark:hover:text-orange-400"
-                        aria-label={`Rename ${r.name}`}
+                        aria-label={t('Rename {name}', { name: r.name })}
                       >
-                        Rename
+                        {t('Rename')}
                       </button>
                       <button
                         onClick={() => void handleDelete(r)}
                         className="text-slate-400 hover:text-red-600 dark:hover:text-red-400"
-                        aria-label={`Delete ${r.name}`}
+                        aria-label={t('Delete {name}', { name: r.name })}
                       >
-                        Delete
+                        {t('Delete')}
                       </button>
                     </div>
                   )}
@@ -1453,7 +1450,7 @@ export default function RecorderStudio({ onBusyChange }: {
                       onClick={() => handleDownloadNative(r)}
                       className="u-btn u-btn--sm"
                     >
-                      {nativeExt(r).toUpperCase()} video
+                      {t('{type} video', { type: nativeExt(r).toUpperCase() })}
                     </button>
                   ) : (
                     AUDIO_FORMATS.map(f => (
@@ -1463,7 +1460,7 @@ export default function RecorderStudio({ onBusyChange }: {
                         disabled={busyFormat !== null}
                         className="u-btn u-btn--sm disabled:cursor-wait"
                       >
-                        {busyFormat === `${r.id}:${f}` ? 'Encoding…' : FORMAT_META[f].label}
+                        {busyFormat === `${r.id}:${f}` ? t('Encoding…') : FORMAT_META[f].label}
                       </button>
                     ))
                   )}
